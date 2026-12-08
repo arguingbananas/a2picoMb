@@ -164,7 +164,9 @@ static void usb_task_irq_handler(void) {
         return;
     }
 
+    usb_dev_telemetry_note_irq_enter();
     tud_task_ext(0, false);
+    usb_dev_telemetry_note_irq_exit();
     usb_dev_mounted = tud_mounted();
 
     usb_dev_telemetry_poll(to_ms_since_boot(get_absolute_time()),
@@ -179,10 +181,11 @@ static bool wakeup_timer_cb(repeating_timer_t *rt) {
         return false;
     }
 
-    if (usb_task_irq_claimed && usb_dev_mounted) {
-        if (usb_dev_telemetry_is_due(to_ms_since_boot(get_absolute_time()))) {
-            irq_set_pending(usb_task_irq);
-        }
+    /* Pend the USB task on every tick, not only once mounted or when telemetry is due, so a
+     * wake-up missed by tud_event_hook_cb can never leave a control request unserviced
+     * (Linux snd-usb-audio clock queries timing out with -110). */
+    if (usb_task_irq_claimed) {
+        irq_set_pending(usb_task_irq);
     }
 
     /* Exception return automatically sets Cortex-M33 event latch to wake __wfe() */
@@ -425,8 +428,7 @@ bool tud_audio_set_itf_close_EP_cb(uint8_t rhport,
     return true;
 }
 
-bool tud_audio_get_req_entity_cb(uint8_t rhport,
-                                 tusb_control_request_t const *request) {
+static bool usb_dev_get_req_entity(uint8_t rhport, tusb_control_request_t const *request) {
     uint8_t const control_selector = TU_U16_HIGH(request->wValue);
     uint8_t const entity_id = TU_U16_HIGH(request->wIndex);
 
@@ -449,6 +451,13 @@ bool tud_audio_get_req_entity_cb(uint8_t rhport,
     }
 
     return false;
+}
+
+bool tud_audio_get_req_entity_cb(uint8_t rhport,
+                                 tusb_control_request_t const *request) {
+    bool const ok = usb_dev_get_req_entity(rhport, request);
+    usb_dev_telemetry_note_ctl_req(ok);
+    return ok;
 }
 
 const audio_sink_backend_t audio_sink_backend_usb_device = {

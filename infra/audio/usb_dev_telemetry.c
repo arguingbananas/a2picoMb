@@ -27,6 +27,10 @@ static volatile uint32_t s_underruns = 0;
 static volatile uint32_t s_fifo_errors = 0;
 static uint16_t s_peak_left = 0;
 static uint16_t s_peak_right = 0;
+static volatile uint32_t s_irq_enter = 0;
+static volatile uint32_t s_irq_exit = 0;
+static volatile uint32_t s_ctl_seen = 0;
+static volatile uint32_t s_ctl_answered = 0;
 static bool s_boot_banner_sent = false;
 static volatile uint32_t s_last_log_ms = 0;
 
@@ -120,6 +124,15 @@ void usb_dev_telemetry_record_packet(const audio_stereo_frame_t *frames,
     }
 }
 
+void usb_dev_telemetry_note_irq_enter(void) { s_irq_enter++; }
+void usb_dev_telemetry_note_irq_exit(void) { s_irq_exit++; }
+void usb_dev_telemetry_note_ctl_req(bool answered) {
+    s_ctl_seen++;
+    if (answered) {
+        s_ctl_answered++;
+    }
+}
+
 void usb_dev_telemetry_log_boot(void) {
     if (!tud_mounted() || s_boot_banner_sent || tud_cdc_n_write_available(0) < 32u) {
         return;
@@ -154,7 +167,7 @@ static void usb_dev_emit_telemetry(uint32_t now_ms, bool streaming, uint32_t rin
 
     uint32_t ca1_cnt = __atomic_load_n(&mb_ssi263.ca1_word, __ATOMIC_RELAXED) >> 1;
     usb_dev_cdc_logf(
-        "[USB-DEV] stream=%d rb=%u pkts=%lu/%lu/%lu ur=%lu peak=%u/%u q_ovf=%lu/%lu ssi_ev=%lu ssi_ovf=%lu ca1=%lu\r\n",
+        "[USB-DEV] stream=%d rb=%u pkts=%lu/%lu/%lu ur=%lu peak=%u/%u q_ovf=%lu/%lu ssi_ev=%lu ssi_ovf=%lu ca1=%lu irq=%lu/%lu ctl=%lu/%lu\r\n",
         streaming ? 1 : 0,
         (unsigned)ringbuf_level,
         (unsigned long)s_packets_47,
@@ -167,7 +180,11 @@ static void usb_dev_emit_telemetry(uint32_t now_ms, bool streaming, uint32_t rin
         (unsigned long)mb_audio_queues[1].overflow_count,
         (unsigned long)mb_ssi263.events_processed,
         (unsigned long)mb_ssi263.overflow_count,
-        (unsigned long)ca1_cnt);
+        (unsigned long)ca1_cnt,
+        (unsigned long)s_irq_enter,
+        (unsigned long)s_irq_exit,
+        (unsigned long)s_ctl_answered,
+        (unsigned long)s_ctl_seen);
 }
 
 void usb_dev_telemetry_poll(uint32_t now_ms, bool streaming, uint32_t ringbuf_level) {

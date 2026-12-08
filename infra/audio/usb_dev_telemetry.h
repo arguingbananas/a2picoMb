@@ -23,6 +23,11 @@ void usb_dev_telemetry_record_packet(const audio_stereo_frame_t *frames,
                                      bool tx_ok,
                                      uint32_t fifo_err_delta);
 void usb_dev_telemetry_log_boot(void);
+/* USB task health: IRQ entries/exits (enter != exit means it is stuck inside tud_task_ext),
+ * and UAC2 entity GET requests seen/answered. */
+void usb_dev_telemetry_note_irq_enter(void);
+void usb_dev_telemetry_note_irq_exit(void);
+void usb_dev_telemetry_note_ctl_req(bool answered);
 void usb_dev_telemetry_poll(uint32_t now_ms, bool streaming, uint32_t ringbuf_level);
 
 #ifdef __cplusplus
